@@ -10,3 +10,9 @@ U **Admin → Raspored** odaberite tjedan i dan:
 - **Generiraj termine za ovaj tjedan** dopunjava redovne dane, preskače prošle i zatvorene dane i ne duplicira postojeće termine.
 
 Migracija `20261116000000_schedule_admin` dodaje stanje dana, ažurira kapacitete samo od 16. 11. 2026. i dodaje 17:15 na već zakazane datume. Postojeći identifikatori termina i rezervacije ostaju sačuvani. Primijeniti migracije prije objave aplikacije.
+
+## Automatska lista čekanja
+
+Kad je termin pun, članica unaprijed potvrđuje dolazak gumbom „Upiši me ako se oslobodi mjesto”. Redoslijed određuje vrijeme ulaska u red; ponovni ulazak nakon odustajanja ide na kraj. Odjava automatski premješta prvu članicu u prijavljene, bez e-mailova. Članica može napustiti red.
+
+Točno 30 minuta prije početka sve nove prijave, administratorska dodavanja i automatska popunjavanja prestaju. Status se provjerava na stranici. Redovna odjava ostaje do tri sata prije početka, a nakon toga do početka članica može prijaviti „Ne mogu doći”. Admin vidi oznaku kasne odjave. Prije zaključavanja i kasna odjava oslobađa mjesto za listu; nakon zaključavanja mjesto ostaje prazno.

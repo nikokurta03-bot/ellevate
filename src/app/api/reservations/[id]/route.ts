@@ -1,10 +1,9 @@
 import { cancelTraining, BookingError } from '@/lib/booking-service';
-import { NextRequest, after } from 'next/server';
+import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { errorResponse, successResponse } from '@/lib/helpers';
 import { requireAuth } from '@/lib/auth';
 import { validateOrigin } from '@/lib/csrf';
-import { sendCancellationNotification } from '@/lib/email';
 
 export const maxDuration = 30;
 
@@ -26,11 +25,6 @@ export async function DELETE(
         }
 
         const updatedReservation = await cancelTraining(prisma, reservationId, session!);
-
-        // Keep notification work alive after the response on Vercel.
-        const userName = `${updatedReservation.user.firstName} ${updatedReservation.user.lastName}`;
-        const slotTime = `${updatedReservation.slot.startTime} - ${updatedReservation.slot.endTime}`;
-        after(() => sendCancellationNotification(userName, updatedReservation.slot.date, slotTime));
 
         return successResponse({
             message: 'Rezervacija uspješno otkazana',

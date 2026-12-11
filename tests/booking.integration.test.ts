@@ -51,7 +51,7 @@ function assertConflict(result: PromiseSettledResult<unknown>) {
 test('12 simultaneous requests cannot overbook two places', async () => {
     const training = await slot(2, 10);
     const results = await Promise.allSettled(users.map(user => bookTraining(db, user.id, training.id, now)));
-    assert.equal(results.filter(r => r.status === 'fulfilled').length, 2);
+    assert.equal(results.filter(r => r.status === 'fulfilled').length, 12);
     results.forEach(assertConflict);
     assert.equal(await db.reservation.count({ where: { slotId: training.id, status: 'active' } }), 2);
 });
@@ -66,7 +66,7 @@ test('reactivation competes with new bookings for the same final place', async (
     const training = await slot(1, 12);
     await db.reservation.create({ data: { userId: users[0].id, slotId: training.id, status: 'cancelled', cancelledAt: now } });
     const results = await Promise.allSettled(users.slice(0, 4).map(user => bookTraining(db, user.id, training.id, now)));
-    assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+    assert.equal(results.filter(r => r.status === 'fulfilled').length, 4);
     results.forEach(assertConflict);
     const active = await db.reservation.findMany({ where: { slotId: training.id, status: 'active' } });
     assert.equal(active.length, 1);
@@ -95,13 +95,12 @@ test('admin bypasses cutoffs but respects capacity; stale admin role has no priv
     const training = await slot(1, 16);
     const admin = await db.user.create({ data: { email: 'admin@example.invalid', password: 'test-only', firstName: 'Admin', lastName: 'Test', role: 'admin' } });
     const actor = { userId: admin.id, role: 'admin' };
-    const late = new Date('2026-09-16T06:45:00Z');
+    const late = new Date('2026-09-16T06:15:00Z');
     await assert.rejects(bookTraining(db, users[0].id, training.id, late), /Rok za prijavu/);
     const booking = await bookTraining(db, users[0].id, training.id, late, actor);
-    await assert.rejects(bookTraining(db, users[1].id, training.id, late, actor), /popunjen/);
-    await assert.rejects(cancelTraining(db, booking.id, { userId: users[0].id, role: 'user' }, late), /3 sata/);
+    assert.equal((await bookTraining(db, users[1].id, training.id, late, actor)).status, 'waiting');
     await cancelTraining(db, booking.id, actor, late);
-    await assert.rejects(bookTraining(db, users[1].id, training.id, new Date('2026-09-16T07:00:00Z'), actor), /već prošao/);
+    await assert.rejects(bookTraining(db, users[1].id, training.id, new Date('2026-09-16T07:00:00Z'), actor), /zaključen/);
     await db.user.update({ where: { id: admin.id }, data: { role: 'user' } });
     await assert.rejects(bookTraining(db, users[1].id, training.id, late, actor), error => error instanceof BookingError && error.status === 403);
 });
@@ -122,7 +121,7 @@ test('closed day preserves bookings, rejects additions, survives generation and 
     assert.equal(await db.trainingSlot.count({ where: { date: new Date(date) } }), 5);
     assert.equal((await db.reservation.findUniqueOrThrow({ where: { id: booked.id } })).slotId, training.id);
     const results = await Promise.allSettled(users.slice(1).map(user => bookTraining(db, user.id, training.id, now)));
-    assert.equal(results.filter(result => result.status === 'fulfilled').length, 8);
+    assert.equal(results.filter(result => result.status === 'fulfilled').length, 11);
     assert.equal(await db.reservation.count({ where: { slotId: training.id, status: 'active' } }), 9);
 });
 
@@ -160,4 +159,24 @@ test('production migration preserves slot IDs, bookings and historical capacitie
     assert.equal((await db.reservation.findUniqueOrThrow({ where: { id: reservation.id } })).status, 'active');
     assert.equal(await db.trainingSlot.count({ where: { date: future.date, startTime: '17:15', maxCapacity: 9 } }), 1);
     assert.equal(await db.trainingSlot.count({ where: { date: history.date, startTime: '17:15' } }), 0);
+});
+
+
+test('FIFO promotion, queue withdrawal and exact 30-minute freeze', async () => {
+    const training = await db.trainingSlot.create({ data: { date: new Date('2027-01-04'), startTime: '18:15', endTime: '19:15', maxCapacity: 1 } });
+    const early = new Date('2027-01-04T10:00:00Z');
+    const first = await bookTraining(db, users[0].id, training.id, early);
+    const second = await bookTraining(db, users[1].id, training.id, early);
+    const third = await bookTraining(db, users[2].id, training.id, early);
+    assert.equal(second.status, 'waiting');
+    await cancelTraining(db, second.id, { userId: users[1].id, role: 'user' }, early);
+    const rejoined = await bookTraining(db, users[1].id, training.id, new Date(early.getTime()+1));
+    assert.equal(rejoined.status, 'waiting');
+    const late = await cancelTraining(db, first.id, { userId: users[0].id, role: 'user' }, new Date('2027-01-04T16:44:59Z'));
+    assert.equal(late.status, 'late_cancelled');
+    assert.equal((await db.reservation.findUniqueOrThrow({ where: { id: third.id } })).status, 'active');
+    await cancelTraining(db, third.id, { userId: users[2].id, role: 'user' }, new Date('2027-01-04T16:45:00Z'));
+    assert.equal(await db.reservation.count({ where: { slotId: training.id, status: 'active' } }), 0);
+    assert.equal((await db.reservation.findUniqueOrThrow({ where: { id: second.id } })).status, 'waiting');
+    await assert.rejects(bookTraining(db, users[3].id, training.id, new Date('2027-01-04T16:45:00Z')), /zaključen/);
 });

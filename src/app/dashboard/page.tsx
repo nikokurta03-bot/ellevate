@@ -15,6 +15,7 @@ export default function Dashboard() {
     const { user } = useAuth();
     const { success, error } = useToast();
     const [slots, setSlots] = useState<TrainingSlotWithCount[]>([]);
+    const [waiting, setWaiting] = useState<number[]>([]);
     const [userReservations, setUserReservations] = useState<number[]>([]);
     const [weekOffset, setWeekOffset] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
@@ -42,7 +43,7 @@ export default function Dashboard() {
             ];
 
             if (user) {
-                fetchPromises.push(fetch(`/api/reservations?userId=${user.id}&status=active`));
+                fetchPromises.push(fetch(`/api/reservations?userId=${user.id}`));
             }
 
             const responses = await Promise.all(fetchPromises);
@@ -55,7 +56,8 @@ export default function Dashboard() {
             }
 
             if (user && resData?.success) {
-                setUserReservations(resData.data.map((r: { slotId: number }) => r.slotId));
+                setUserReservations(resData.data.filter((r: { status: string }) => r.status === 'active').map((r: { slotId: number }) => r.slotId));
+                setWaiting(resData.data.filter((r: { status: string }) => r.status === 'waiting').map((r: { slotId: number }) => r.slotId));
             }
         } catch (err) {
             console.error('Failed to fetch user dashboard data', err);
@@ -68,21 +70,27 @@ export default function Dashboard() {
         fetchData();
     }, [fetchData]);
 
-    // 🚀 OPTIMIZACIJA: useCallback za handleBooking
+    useEffect(() => {
+        const timer = setInterval(() => { if (document.visibilityState === 'visible') void fetchData(); }, 15000);
+        const refresh = () => { if (document.visibilityState === 'visible') void fetchData(); };
+        document.addEventListener('visibilitychange', refresh);
+        return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+    }, [fetchData]);
+    // Booking actions
     const handleBooking = useCallback(async (slotId: number) => {
         if (!user) return;
         setActionLoading(slotId);
 
         try {
-            const isBooked = userReservations.includes(slotId);
+            const isBooked = userReservations.includes(slotId) || waiting.includes(slotId);
 
             if (isBooked) {
                 // Find the reservation ID to cancel
-                const resRes = await fetch(`/api/reservations?userId=${user.id}&slotId=${slotId}&status=active`);
+                const resRes = await fetch(`/api/reservations?userId=${user.id}&slotId=${slotId}`);
                 const resData = await resRes.json();
 
                 if (resData.success && resData.data.length > 0) {
-                    const reservationId = resData.data[0].id;
+                    const reservationId = resData.data.find((r: { status: string }) => ['active', 'waiting'].includes(r.status)).id;
                     const cancelRes = await fetch(`/api/reservations/${reservationId}`, { method: 'DELETE' });
                     const cancelResult = await cancelRes.json();
 
@@ -102,7 +110,7 @@ export default function Dashboard() {
                 const bookResult = await bookRes.json();
 
                 if (bookResult.success) {
-                    success('Trening rezerviran');
+                    success(bookResult.data.status === 'waiting' ? 'Na listi si čekanja. Provjeri status 30 minuta prije treninga.' : 'Prijavljena si');
                     fetchData();
                 } else {
                     error(bookResult.error || 'Greška pri rezervaciji');
@@ -113,7 +121,7 @@ export default function Dashboard() {
         } finally {
             setActionLoading(null);
         }
-    }, [user, userReservations, fetchData, success, error]);
+    }, [user, userReservations, waiting, fetchData, success, error]);
 
     return (
         <div className="min-h-screen">
@@ -169,6 +177,8 @@ export default function Dashboard() {
                                     const slot = slots.find(s =>
                                         slotDateKey(s.date) === slotDateStr && s.startTime === time
                                     );
+                                    const isWaiting = slot ? waiting.includes(slot.id) : false;
+                                    const locked = slot ? clock.getTime() >= trainingStart(slot.date, time).getTime() - 30 * 60_000 : true;
                                     const isBooked = slot ? userReservations.includes(slot.id) : false;
                                     const isFull = slot ? slot.currentCount >= slot.maxCapacity : false;
                                     const isPast = slot ? trainingStart(slot.date, time) < clock : true;
@@ -207,30 +217,23 @@ export default function Dashboard() {
                                                 </div>
                                             )}
 
+                                            {isBooked && <p className="text-emerald-300 font-bold">Prijavljena si</p>}
+                                            {isWaiting && <p className="text-amber-300">{locked ? 'Popis je konačan. Nisi dobila mjesto.' : 'Na listi si čekanja.'}</p>}
+                                            {(isWaiting || isFull) && <p className="text-sm text-slate-300">Provjeri svoj status 30 minuta prije treninga.</p>}
                                             {slot?.isClosed && <p className="text-sm text-amber-300">Dan je zatvoren — trening se ne održava.</p>}
                                             {slot && <p className="text-xs text-slate-300">Prijava do {bookingDeadlineLabel(slot.date, slot.startTime)} (Zagreb)</p>}
                                             {slot ? (
                                                 <button
                                                     onClick={() => handleBooking(slot.id)}
-                                                    disabled={actionLoading !== null || (slot.isClosed && !isBooked) || deadlinePassed || (isFull && !isBooked)}
+                                                    disabled={actionLoading !== null || isPast || (!isBooked && !isWaiting && (slot.isClosed || locked || (!isFull && deadlinePassed)))}
                                                     className={`w-full py-3 sm:py-2 rounded-xl text-sm font-bold transition-all min-h-[44px] ${isBooked
                                                         ? 'bg-red-500/10 text-red-500 hover:bg-red-500/20 border border-red-500/20'
-                                                        : isFull
+                                                        : locked
                                                             ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                                                             : 'bg-pink-400 text-gray-900 hover:bg-pink-300 shadow-lg shadow-pink-300/20'
                                                         }`}
                                                 >
-                                                    {actionLoading === slot.id
-                                                        ? 'Učitavanje...'
-                                                        : slot.isClosed && !isBooked
-                                                            ? 'Dan zatvoren'
-                                                        : deadlinePassed
-                                                            ? (isBooked ? 'Otkazivanje zatvoreno' : 'Prijave zatvorene')
-                                                        : isBooked
-                                                            ? 'Otkaži rezervaciju'
-                                                            : isFull
-                                                                ? 'Popunjeno'
-                                                                : 'Rezerviraj'}
+                                                    {actionLoading === slot.id ? 'Učitavanje...' : isWaiting ? 'Makni me s liste čekanja' : isBooked ? (canCancelReservation(slot.date, time, clock) ? 'Otkaži rezervaciju' : 'Ne mogu doći') : slot.isClosed ? 'Dan zatvoren' : locked ? 'Popis zaključen' : isFull ? 'Upiši me ako se oslobodi mjesto' : deadlinePassed ? 'Prijave zatvorene' : 'Rezerviraj'}
                                                 </button>
                                             ) : (
                                                 <div className="py-3 sm:py-2 text-center text-xs text-slate-600 italic">Nije dostupno</div>

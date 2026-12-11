@@ -1,12 +1,11 @@
 import { dateKey } from '@/lib/schedule';
 import { Prisma } from '@prisma/client';
 import { bookTraining, BookingError } from '@/lib/booking-service';
-import { NextRequest, after } from 'next/server';
+import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { errorResponse, successResponse } from '@/lib/helpers';
 import { requireAuth } from '@/lib/auth';
 import { validateOrigin } from '@/lib/csrf';
-import { sendBookingNotification } from '@/lib/email';
 
 export const maxDuration = 30;
 
@@ -79,11 +78,6 @@ export async function POST(request: NextRequest) {
             return errorResponse('userId i slotId moraju biti pozitivni cijeli brojevi');
         }
         const reservation = await bookTraining(prisma, userId, slotId, undefined, session!);
-
-        // Keep notification work alive after the response on Vercel.
-        const userName = `${reservation.user.firstName} ${reservation.user.lastName}`;
-        const slotTime = `${reservation.slot.startTime} - ${reservation.slot.endTime}`;
-        after(() => sendBookingNotification(userName, reservation.slot.date, slotTime));
 
         return successResponse(reservation, 201);
     } catch (error) {

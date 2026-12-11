@@ -111,18 +111,18 @@ export default function AdminSchedule() {
                     {daySlots.map(slot => {
                         const full = slot.currentCount >= slot.maxCapacity;
                         const started = trainingStart(slot.date, slot.startTime) <= new Date();
-                        const available = members.filter(member => !slot.reservations?.some(reservation => reservation.userId === member.id));
+                        const available = members.filter(member => !slot.reservations?.some(reservation => reservation.userId === member.id && ['active', 'waiting'].includes(reservation.status)));
                         return <section key={slot.id} className="glass-card min-w-0">
                             <div className="flex justify-between items-center gap-2 mb-3">
                                 <h3 className="text-lg font-bold">{slot.startTime} – {slot.endTime}</h3>
                                 <span className={`text-sm rounded-lg px-2 py-1 ${closed ? 'bg-amber-500/10 text-amber-300' : full ? 'bg-red-500/10 text-red-300' : 'bg-emerald-500/10 text-emerald-300'}`}>{slot.currentCount}/{slot.maxCapacity}</span>
                             </div>
-                            <p className="text-sm text-slate-300 mb-4">{slot.reservations?.map(reservation => `${reservation.user.firstName} ${reservation.user.lastName}`).join(', ') || 'Nema prijavljenih polaznica.'}</p>
+                            <p className="text-sm text-slate-300 mb-4">{slot.reservations?.map(reservation => `${reservation.user.firstName} ${reservation.user.lastName}${reservation.status === 'waiting' ? ' (na čekanju)' : reservation.status === 'late_cancelled' ? ' (kasna odjava)' : ''}`).join(', ') || 'Nema prijavljenih polaznica.'}</p>
                             <button className="btn-secondary w-full min-h-[44px]" aria-expanded={expanded === slot.id} disabled={busy} onClick={() => { setExpanded(expanded === slot.id ? null : slot.id); setMemberId(''); }}>Upravljaj polaznicama</button>
                             {expanded === slot.id && <div className="mt-4 border-t border-white/10 pt-3 space-y-3">
                                 <ul className="space-y-2">{slot.reservations?.map(reservation => <li key={reservation.id} className="flex gap-2 items-center justify-between text-sm">
-                                    <span className="break-words min-w-0">{reservation.user.firstName} {reservation.user.lastName}</span>
-                                    <button disabled={busy} className="shrink-0 text-red-300 underline px-2 min-h-[44px]" aria-label={`Ukloni ${reservation.user.firstName} ${reservation.user.lastName}`} onClick={() => {
+                                    <span className="break-words min-w-0">{reservation.user.firstName} {reservation.user.lastName}{reservation.status === 'waiting' ? ' — na čekanju' : reservation.status === 'late_cancelled' ? ' — kasna odjava' : ''}</span>
+                                    <button disabled={busy || reservation.status === 'late_cancelled'} className="shrink-0 text-red-300 underline px-2 min-h-[44px]" aria-label={`Ukloni ${reservation.user.firstName} ${reservation.user.lastName}`} onClick={() => {
                                         if (confirm(`Ukloniti ${reservation.user.firstName} ${reservation.user.lastName} s termina u ${slot.startTime}?`)) void mutate(`/api/reservations/${reservation.id}`, 'DELETE', undefined, 'Polaznica je uklonjena s termina.');
                                     }}>Ukloni</button>
                                 </li>)}</ul>
