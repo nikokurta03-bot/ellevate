@@ -4,7 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import UserNav from '@/components/UserNav';
 import { useAuth } from '@/context/AuthContext';
 import { ApiResponse, ReservationWithDetails } from '@/types';
-import { canCancelReservation } from '@/lib/booking-time';
+import { canCancelReservation, trainingStart } from '@/lib/booking-time';
 import { formatInTimeZone } from 'date-fns-tz';
 import { hr } from 'date-fns/locale';
 import { useToast } from '@/components/Toasts';
@@ -13,6 +13,7 @@ import { MembershipCard } from '@/components/Membership';
 export default function MyReservationsPage() {
     const { user } = useAuth();
     const { success, error } = useToast();
+    const [clock, setClock] = useState(() => new Date());
     const [reservations, setReservations] = useState<ReservationWithDetails[]>([]);
     const [isLoading, setIsLoading] = useState(true);
 
@@ -34,6 +35,13 @@ export default function MyReservationsPage() {
 
     useEffect(() => {
         fetchReservations();
+    }, [fetchReservations]);
+
+    useEffect(() => {
+        const timer = setInterval(() => { setClock(new Date()); if (document.visibilityState === 'visible') void fetchReservations(); }, 15000);
+        const refresh = () => { setClock(new Date()); if (document.visibilityState === 'visible') void fetchReservations(); };
+        document.addEventListener('visibilitychange', refresh);
+        return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
     }, [fetchReservations]);
 
     const handleCancel = async (id: number) => {
@@ -87,20 +95,20 @@ export default function MyReservationsPage() {
                                         <div className="mt-2 flex items-center gap-2">
                                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${res.status === 'active' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-500'
                                                 }`}>
-                                                {res.status === 'active' ? (res.slot.isClosed ? 'DAN ZATVOREN' : 'AKTIVNO') : 'OTKAZANO'}
+                                                {res.status === 'active' ? (res.slot.isClosed ? 'DAN ZATVOREN' : 'Prijavljena si') : res.status === 'waiting' ? (clock.getTime() >= trainingStart(res.slot.date, res.slot.startTime).getTime() - 30 * 60_000 ? 'Popis je konačan. Nisi dobila mjesto.' : 'Na listi čekanja — provjeri status 30 minuta prije treninga') : res.status === 'late_cancelled' ? 'Kasna odjava' : 'OTKAZANO'}
                                             </span>
                                         </div>
                                     </div>
                                 </div>
 
                                 <div className="w-full md:w-auto">
-                                    {res.status === 'active' && (
+                                    {['active', 'waiting'].includes(res.status) && (
                                         <button
-                                            disabled={!canCancelReservation(res.slot.date, res.slot.startTime)}
+                                            disabled={new Date() >= trainingStart(res.slot.date, res.slot.startTime)}
                                             onClick={() => handleCancel(res.id)}
                                             className="btn-danger w-full md:w-auto"
                                         >
-                                            {canCancelReservation(res.slot.date, res.slot.startTime) ? 'Otkaži trening' : 'Otkazivanje zatvoreno'}
+                                            {res.status === 'waiting' ? 'Makni me s liste čekanja' : canCancelReservation(res.slot.date, res.slot.startTime) ? 'Otkaži trening' : 'Ne mogu doći'}
                                         </button>
                                     )}
                                     {res.status === 'cancelled' && (

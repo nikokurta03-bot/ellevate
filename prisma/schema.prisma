@@ -71,12 +71,14 @@ model Reservation {
   status      String    @default("active") // "active" ili "cancelled"
   createdAt   DateTime  @default(now())
   cancelledAt DateTime?
+  queuedAt    DateTime?
 
   user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   slot TrainingSlot @relation(fields: [slotId], references: [id], onDelete: Cascade)
 
   @@unique([userId, slotId]) // korisnik može imati samo jednu rezervaciju po terminu
   @@index([status])
+  @@index([slotId, status, queuedAt])
 }
 
 // Overrides survive regeneration without deleting reservations.

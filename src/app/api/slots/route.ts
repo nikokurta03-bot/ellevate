@@ -8,7 +8,7 @@ import { generateWeek } from '@/lib/schedule-db';
 
 // GET /api/slots - Dohvati termine (requires auth)
 export async function GET(request: NextRequest) {
-    const { error } = await requireAuth(request);
+    const { error, session } = await requireAuth(request);
     if (error) return error;
     try {
         const { searchParams } = new URL(request.url);
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
                     },
                 },
                 reservations: {
-                    where: { status: 'active' },
+                    where: session!.role === 'admin' ? { status: { in: ['active', 'waiting', 'late_cancelled'] } } : { status: 'active' },
                     include: {
                         user: {
                             select: {

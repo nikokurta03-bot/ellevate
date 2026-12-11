@@ -1,7 +1,7 @@
 import { fromZonedTime, formatInTimeZone } from 'date-fns-tz';
 
 export const STUDIO_TIME_ZONE = 'Europe/Zagreb';
-export const BOOKING_RULES = 'Za jutarnje treninge (prije 12:00) prijava je moguća do 21:00 prethodnog dana. Za ostale treninge prijava je moguća najkasnije 3 sata prije početka. Otkazivanje je moguće do 3 sata prije treninga. Sva vremena su po vremenu u Zagrebu.';
+export const BOOKING_RULES = 'Za jutarnje treninge (prije 12:00) prijava je moguća do 21:00 prethodnog dana. Za ostale treninge prijava je moguća najkasnije 3 sata prije početka. Redovna odjava moguća je do 3 sata prije treninga, a zatim do početka putem gumba „Ne mogu doći”. Lista čekanja automatski popunjava mjesta do 30 minuta prije treninga; tada je popis konačan. Sva vremena su po vremenu u Zagrebu.';
 
 // TrainingSlot.date is a calendar date stored at UTC midnight, not a training instant.
 export function slotDateKey(date: Date | string): string {
